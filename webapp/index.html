@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0b1120" />
+  <title>Smart IoT Keychain</title>
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div>
+        <h1>Smart IoT Keychain</h1>
+        <p class="subtitle">FRA 503 — BLE Gateway &amp; Remote Communicator</p>
+      </div>
+      <select id="deviceRole" class="role-select" aria-label="Device Identity">
+        <option value="keychain-a">Keychain A</option>
+        <option value="keychain-b">Keychain B</option>
+      </select>
+    </header>
+
+    <!-- Connection & Status Card -->
+    <section class="card status-card">
+      <div class="status-row">
+        <span id="bleBadge" class="badge badge-off">BLE: Disconnected</span>
+        <span id="cloudBadge" class="badge badge-neutral">Cloud: ...</span>
+        <span id="batBadge" class="badge badge-neutral">BAT: --%</span>
+        <span id="gpsBadge" class="badge badge-neutral">GPS: Waiting</span>
+      </div>
+
+      <div class="btn-row">
+        <button id="btnConnect" class="btn btn-primary">Connect Keychain (BLE)</button>
+        <button id="btnDisconnect" class="btn btn-secondary" hidden>Disconnect</button>
+      </div>
+
+      <div class="mini-actions">
+        <button id="btnSyncTime" class="btn btn-sm" disabled>Sync Time</button>
+        <button id="btnRefreshWeather" class="btn btn-sm" disabled>Update Weather</button>
+        <button id="btnPhoneGps" class="btn btn-sm" title="ดึงพิกัด GPS จากสมาร์ทโฟนที่เชื่อมต่ออยู่">Use Phone GPS</button>
+      </div>
+
+      <div class="info-grid">
+        <div class="info-box">
+          <span class="info-label">GPS Location</span>
+          <span id="gpsCoords" class="info-val">No fix yet</span>
+          <a id="gpsMapLink" class="map-link" href="#" target="_blank" rel="noopener" hidden>Open Google Maps</a>
+        </div>
+        <div class="info-box">
+          <span class="info-label">Weather</span>
+          <span id="weatherSummary" class="info-val">Not synced</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Composer Card -->
+    <section class="card composer-card">
+      <div class="tabs">
+        <button class="tab active" data-tab="text">ข้อความ</button>
+        <button class="tab" data-tab="emoji">อิโมจิ</button>
+        <button class="tab" data-tab="image">รูปภาพ</button>
+      </div>
+
+      <!-- Tab: Text -->
+      <div id="tab-text" class="tab-panel active">
+        <textarea id="inputText" rows="3" maxlength="80" placeholder="พิมพ์ข้อความแจ้งเตือน (รองรับภาษาไทยและอังกฤษ)..."></textarea>
+      </div>
+
+      <!-- Tab: Emoji -->
+      <div id="tab-emoji" class="tab-panel">
+        <div id="emojiGrid" class="emoji-grid"></div>
+        <input id="emojiCaption" type="text" maxlength="40" placeholder="ใส่ข้อความเพิ่มเติม (ขึ้นใต้ชื่อผู้ส่ง)" />
+      </div>
+
+      <!-- Tab: Image -->
+      <div id="tab-image" class="tab-panel">
+        <label class="file-drop">
+          <input id="inputImageFile" type="file" accept="image/*" />
+          <span>แตะเพื่อเลือกรูปภาพจากเครื่อง (แสดงด้านขวา 120×120)</span>
+        </label>
+        <input id="imageCaption" type="text" maxlength="40" placeholder="ใส่ข้อความเพิ่มเติม (ขึ้นใต้ชื่อผู้ส่ง)" />
+      </div>
+
+      <!-- Live Preview -->
+      <div class="preview-area">
+        <div class="preview-wrap">
+          <canvas id="previewCanvas" width="300" height="120"></canvas>
+          <span class="preview-caption">ตัวอย่างที่จะแสดงบนจอพวงกุญแจ (300×120)</span>
+        </div>
+        <div class="send-controls">
+          <input id="senderName" type="text" maxlength="16" value="Friend" placeholder="ชื่อผู้ส่ง" />
+          <button id="btnSendCloud" class="btn btn-primary" disabled>ส่งไปพวงกุญแจเพื่อน (Cloud)</button>
+          <button id="btnSendLocal" class="btn btn-accent" disabled>ทดสอบส่งเข้าเครื่องนี้ (BLE)</button>
+          <div id="progressWrap" class="progress-wrap" hidden>
+            <div id="progressBar" class="progress-bar"></div>
+          </div>
+          <span id="progressText" class="progress-text"></span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Activity Log -->
+    <section class="card log-card">
+      <div class="log-header">
+        <span>Activity Log</span>
+        <button id="btnClearLog" class="btn-link">Clear</button>
+      </div>
+      <div id="logList" class="log-list"></div>
+    </section>
+  </div>
+
+  <!-- Anti-Loss Modal (Shown when BLE Disconnects Unexpectedly) -->
+  <div id="antiLossModal" class="modal-backdrop" hidden>
+    <div class="modal-box">
+      <div class="modal-icon">!</div>
+      <h2>พวงกุญแจหลุดระยะ Bluetooth!</h2>
+      <p id="antiLossMsg">การเชื่อมต่อกับพวงกุญแจขาดหายไป</p>
+      <div class="modal-gps-box">
+        <div><strong>พิกัดล่าสุด:</strong> <span id="antiLossCoords">-</span></div>
+        <div><strong>อัปเดตเมื่อ:</strong> <span id="antiLossTime">-</span></div>
+      </div>
+      <a id="antiLossMapBtn" class="btn btn-danger" href="#" target="_blank" rel="noopener">เปิดตำแหน่งล่าสุดบน Google Maps</a>
+      <button id="btnCloseAntiLoss" class="btn btn-secondary">รับทราบ / ปิดหน้าต่าง</button>
+    </div>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,38 @@
+# OS & Editor
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+*.swp
+*.swo
+
+# PlatformIO / Firmware
+firmware/.pio/
+firmware/.vscode/
+*.bin
+*.elf
+
+# Web App / Node
+webapp/node_modules/
+webapp/dist/
+webapp/.env
+webapp/.env.local
+*.log
+npm-debug.log*
+
+# Firebase
+.firebase/
+firebase-debug.log
+firebase-debug.*.log
+ui-debug.log
+
+# KiCad / Hardware temp files
+*-backups/
+*.lck
+*.bak
+fp-info-cache
+
+# Mechanical / CAD temp files
+*.tmp
+~$*
