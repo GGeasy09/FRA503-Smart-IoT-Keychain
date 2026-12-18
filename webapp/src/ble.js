@@ -121,6 +121,22 @@ export class BleClient {
     this.onLog(`ส่งแจ้งเตือน (${type}) เข้าพวงกุญแจแล้ว`);
   }
 
+  async sendFindMe() {
+    if (!this.isConnected || !this.chars.notify) return;
+    const payload = JSON.stringify({ type: 'find' });
+    await this._enqueue(() => this.chars.notify.writeValue(encoder.encode(payload)));
+    this.onLog('ส่งสัญญาณเสียงค้นหาพวงกุญแจแล้ว!');
+  }
+
+  async sendVolume(vol) {
+    if (!this.isConnected || !this.chars.notify) return;
+    const clamped = Math.max(0, Math.min(100, Math.round(Number(vol) || 0)));
+    const label = clamped <= 35 ? 'เบา' : (clamped <= 75 ? 'ปานกลาง' : 'ดัง');
+    const payload = JSON.stringify({ type: 'volume', vol: clamped });
+    await this._enqueue(() => this.chars.notify.writeValue(encoder.encode(payload)));
+    this.onLog(`ปรับระดับเสียง Buzzer เป็น: ${label}`);
+  }
+
   async sendImageRGB565({ rgb565Bytes, width, height, from = 'Friend', beep = 1, onProgress }) {
     if (!this.isConnected || !this.chars.imgCtrl || !this.chars.imgData) return;
 

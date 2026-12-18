@@ -165,6 +165,27 @@ void BleManager::handleNotifyWrite(const std::string& val) {
   }
 
   const char* typeStr = doc["type"] | "text";
+
+  // Find-Me beep command (does not overwrite screen notification)
+  if (strcmp(typeStr, "find") == 0) {
+    portENTER_CRITICAL(&_mux);
+    _pending.hasFindMe = true;
+    portEXIT_CRITICAL(&_mux);
+    return;
+  }
+
+  // Buzzer volume command (0..100%)
+  if (strcmp(typeStr, "volume") == 0) {
+    int vol = doc["vol"] | 80;
+    if (vol < 0) vol = 0;
+    if (vol > 100) vol = 100;
+    portENTER_CRITICAL(&_mux);
+    _pending.hasVolume = true;
+    _pending.volumePercent = static_cast<uint8_t>(vol);
+    portEXIT_CRITICAL(&_mux);
+    return;
+  }
+
   NotificationData n;
   n.hasData = true;
   strncpy(n.from, doc["from"] | "Friend", sizeof(n.from) - 1);
@@ -274,7 +295,8 @@ void BleManager::handleImageDataWrite(const uint8_t* data, size_t len) {
 bool BleManager::pollEvents(BleEvents& outEvents) {
   bool any = false;
   portENTER_CRITICAL(&_mux);
-  any = _pending.connectedChanged || _pending.hasTimeSync || _pending.hasWeather || _pending.hasNotif;
+  any = _pending.connectedChanged || _pending.hasTimeSync || _pending.hasWeather ||
+        _pending.hasNotif || _pending.hasFindMe || _pending.hasVolume;
   if (any) {
     outEvents = _pending;
     _pending = BleEvents{};

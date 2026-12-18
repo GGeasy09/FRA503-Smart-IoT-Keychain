@@ -27,6 +27,7 @@ static WeatherData      g_weather;
 static NotificationData g_notif;
 
 static bool     g_needsRedraw     = true;
+static bool     g_lastGpsFix      = false;
 static uint32_t g_lastClockTickMs = 0;
 static uint32_t g_lastSleepAnimMs = 0;
 static uint32_t g_lastActivityMs  = 0;
@@ -210,11 +211,12 @@ static void processSerialLine(String line) {
     Serial.println("[CMD] Sample Emoji Notification");
     triggerSampleEmojiNotif();
   } else if (line == "d" || line == "D") {
-    Serial.println("[CMD] Sample BLE Disconnected Screen");
+    Serial.println("[CMD] Sample BLE Disconnected Screen + Beep");
     g_lastActivityMs = millis();
     g_display.setBrightness(LCD_BRIGHTNESS_ACTIVE);
     g_status.bleConnected = false;
     g_screen = ScreenState::DISCONNECTED;
+    g_buzzer.play(BeepPattern::DISCONNECTED);
     g_needsRedraw = true;
   } else if (line == "z" || line == "Z") {
     if (g_screen == ScreenState::SLEEP) {
@@ -312,10 +314,11 @@ static void handleBleEvents() {
       // Immediately publish latest GPS + RX byte count on connect
       g_ble.notifyGpsAndBattery(g_gpsBat.getGps(), g_status.batteryPercent);
     } else {
-      Serial.println("[APP] BLE disconnected -> showing alert");
+      Serial.println("[APP] BLE disconnected -> showing alert + beep");
       g_lastActivityMs = millis();
       g_display.setBrightness(LCD_BRIGHTNESS_ACTIVE);
       g_screen = ScreenState::DISCONNECTED;
+      g_buzzer.play(BeepPattern::DISCONNECTED);
     }
     g_needsRedraw = true;
   }
@@ -335,6 +338,22 @@ static void handleBleEvents() {
     Serial.printf("[APP] New notification from '%s' (type=%u)\n",
                   ev.notif.from, static_cast<unsigned>(ev.notif.type));
     setActiveNotification(ev.notif, ev.beepCount > 0);
+  }
+
+  if (ev.hasVolume) {
+    Serial.printf("[APP] Buzzer volume set to %u%%\n", ev.volumePercent);
+    g_buzzer.setVolume(ev.volumePercent);
+  }
+
+  if (ev.hasFindMe) {
+    Serial.println("[APP] Find Keychain beep triggered!");
+    g_lastActivityMs = millis();
+    g_display.setBrightness(LCD_BRIGHTNESS_ACTIVE);
+    if (g_screen == ScreenState::SLEEP) {
+      g_screen = g_lastMainScreen;
+      g_needsRedraw = true;
+    }
+    g_buzzer.play(BeepPattern::FIND_ME);
   }
 }
 
@@ -393,10 +412,19 @@ void loop() {
     g_needsRedraw = true;
   }
 
+  // Notify smartphone immediately when GPS fix state changes (for accurate TTFF / indoor drop timing)
+  const GpsData& curGps = g_gpsBat.getGps();
+  if (curGps.fix != g_lastGpsFix) {
+    g_lastGpsFix = curGps.fix;
+    g_lastGpsNotifyMs = now;
+    g_ble.notifyGpsAndBattery(curGps, g_status.batteryPercent);
+    g_needsRedraw = true;
+  }
+
   // Notify smartphone with latest GPS + Battery every 10 seconds
   if (now - g_lastGpsNotifyMs >= 10000) {
     g_lastGpsNotifyMs = now;
-    g_ble.notifyGpsAndBattery(g_gpsBat.getGps(), g_status.batteryPercent);
+    g_ble.notifyGpsAndBattery(curGps, g_status.batteryPercent);
   }
 
   if (g_needsRedraw) {

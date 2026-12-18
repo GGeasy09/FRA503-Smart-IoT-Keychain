@@ -2,35 +2,66 @@
 #include "pins.h"
 
 void BuzzerDriver::begin() {
+#if BUZZER_IS_PASSIVE
   pinMode(PIN_BUZZER, OUTPUT);
+#else
+  // 400 Hz PWM lets the PNP transistor on Active-Low buzzer modules switch cleanly
+  // so Low / Medium / Loud duty cycles produce clearly distinct volume levels
+  ledcAttach(PIN_BUZZER, 400, 8);
+#endif
   silence();
 }
 
+void BuzzerDriver::setVolume(uint8_t percent) {
+  if (percent > 100) percent = 100;
+  _volume = percent;
+  if (_volume == 0 && _playing) {
+    silence();
+  }
+}
+
 void BuzzerDriver::setTone(uint16_t freqHz) {
-  if (freqHz == 0) {
+  if (freqHz == 0 || _volume == 0) {
     silence();
     return;
   }
 
 #if BUZZER_IS_PASSIVE
-  tone(PIN_BUZZER, freqHz);
+  // Scale passive buzzer duty cycle via LEDC tone
+  ledcAttach(PIN_BUZZER, freqHz, 8);
+  uint32_t duty = map(_volume, 1, 100, 4, 128);
+  ledcWrite(PIN_BUZZER, duty);
 #else
-  digitalWrite(PIN_BUZZER, BUZZER_ACTIVE_LOW ? LOW : HIGH);
+  // 3 discrete calibrated levels for Active Buzzer (Low / Medium / Loud)
+  uint32_t onDuty = 255;
+  if (_volume <= 35) {
+    onDuty = 32;   // Low (~12.5% duty)
+  } else if (_volume <= 75) {
+    onDuty = 115;  // Medium (~45% duty)
+  } else {
+    onDuty = 255;  // Loud (100% full ON)
+  }
+  uint32_t pwmVal = BUZZER_ACTIVE_LOW ? (255 - onDuty) : onDuty;
+  ledcWrite(PIN_BUZZER, pwmVal);
 #endif
 }
 
 void BuzzerDriver::silence() {
 #if BUZZER_IS_PASSIVE
-  noTone(PIN_BUZZER);
-  digitalWrite(PIN_BUZZER, LOW);
+  ledcWrite(PIN_BUZZER, 0);
 #else
-  digitalWrite(PIN_BUZZER, BUZZER_ACTIVE_LOW ? HIGH : LOW);
+  ledcWrite(PIN_BUZZER, BUZZER_ACTIVE_LOW ? 255 : 0);
 #endif
 }
 
 void BuzzerDriver::play(BeepPattern pattern) {
   _stepCount = 0;
   _currentStep = 0;
+
+  if (_volume == 0) {
+    stop();
+    return;
+  }
 
   switch (pattern) {
     case BeepPattern::STARTUP:
@@ -44,13 +75,25 @@ void BuzzerDriver::play(BeepPattern pattern) {
       break;
 
     case BeepPattern::DISCONNECTED:
-      _steps[_stepCount++] = {1200, 60};
-      _steps[_stepCount++] = {0, 80};
-      _steps[_stepCount++] = {1000, 60};
+      _steps[_stepCount++] = {1200, 120};
+      _steps[_stepCount++] = {0, 90};
+      _steps[_stepCount++] = {1000, 120};
+      _steps[_stepCount++] = {0, 90};
+      _steps[_stepCount++] = {800, 180};
+      break;
+
+    case BeepPattern::FIND_ME:
+      // 4 clear beeps to locate the keychain easily
+      _steps[_stepCount++] = {2600, 140};
+      _steps[_stepCount++] = {0, 100};
+      _steps[_stepCount++] = {2600, 140};
+      _steps[_stepCount++] = {0, 100};
+      _steps[_stepCount++] = {2600, 140};
+      _steps[_stepCount++] = {0, 100};
+      _steps[_stepCount++] = {2600, 220};
       break;
 
     case BeepPattern::BUTTON_CLICK:
-      // Keep button presses silent so active buzzer isn't too loud
       stop();
       return;
 

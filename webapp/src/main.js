@@ -29,6 +29,8 @@ const btnDisconnect = document.getElementById('btnDisconnect');
 const btnSyncTime = document.getElementById('btnSyncTime');
 const btnRefreshWeather = document.getElementById('btnRefreshWeather');
 const btnPhoneGps = document.getElementById('btnPhoneGps');
+const btnFindMe = document.getElementById('btnFindMe');
+const volButtons = document.querySelectorAll('.vol-btn');
 const gpsCoords = document.getElementById('gpsCoords');
 const gpsMapLink = document.getElementById('gpsMapLink');
 const weatherSummary = document.getElementById('weatherSummary');
@@ -62,13 +64,26 @@ let selectedEmoji = PRESET_EMOJIS[0];
 let loadedImageEl = null;
 let currentGps = getLastKnownGps();
 let loggedGpsCheckThisSession = false;
+let lastGpsFixState = null;       // null = unknown yet, true = fixed, false = searching/lost
+let gpsSearchStartMs = null;      // Stopwatch start when waiting for GPS fix
+let gpsFixedAtMs = null;          // Timestamp when GPS fix was acquired
 const pendingCloudQueue = [];
 
-// Restore saved role
+// Restore saved role & buzzer volume (30=เบา, 60=ปานกลาง, 100=ดัง)
 const savedRole = localStorage.getItem('smart_keychain_role');
 if (savedRole === 'keychain-a' || savedRole === 'keychain-b') {
   deviceRole.value = savedRole;
 }
+let selectedVolume = Number(localStorage.getItem('smart_keychain_vol'));
+if (![30, 60, 100].includes(selectedVolume)) {
+  selectedVolume = 60;
+}
+function updateVolButtonsUi() {
+  volButtons.forEach((btn) => {
+    btn.classList.toggle('active', Number(btn.dataset.vol) === selectedVolume);
+  });
+}
+updateVolButtonsUi();
 
 function addLog(msg) {
   const time = new Date().toLocaleTimeString('th-TH');
@@ -205,14 +220,21 @@ const ble = new BleClient({
   onLog: addLog,
   onConnect: async ({ deviceName }) => {
     loggedGpsCheckThisSession = false;
+    lastGpsFixState = null;
+    gpsSearchStartMs = null;
+    gpsFixedAtMs = null;
     bleBadge.textContent = `BLE: ${deviceName || 'Connected'}`;
     bleBadge.className = 'badge badge-on';
     btnConnect.hidden = true;
     btnDisconnect.hidden = false;
     btnSyncTime.disabled = false;
     btnRefreshWeather.disabled = false;
+    btnFindMe.disabled = false;
     btnSendLocal.disabled = false;
     antiLossModal.hidden = true;
+
+    // Sync saved buzzer volume right after connecting
+    await ble.sendVolume(selectedVolume);
 
     const locked = await requestWakeLock();
     if (locked) addLog('เปิด Screen Wake Lock กันจอดับแล้ว');
@@ -231,6 +253,7 @@ const ble = new BleClient({
     btnDisconnect.hidden = true;
     btnSyncTime.disabled = true;
     btnRefreshWeather.disabled = true;
+    btnFindMe.disabled = true;
     btnSendLocal.disabled = true;
 
     await releaseWakeLock();
@@ -246,20 +269,62 @@ const ble = new BleClient({
       batBadge.className = `badge ${data.bat > 20 ? 'badge-on' : 'badge-off'}`;
     }
 
-    // One-time GPS hardware diagnostic log right after BLE connects
-    if (!loggedGpsCheckThisSession && typeof data.rx === 'number') {
+    const isFix = Boolean(data.fix);
+    const sats = Number(data.sats) || 0;
+    const hasRx = typeof data.rx === 'number';
+    const now = Date.now();
+
+    // 1) One-time GPS hardware diagnostic log right after BLE connects
+    if (!loggedGpsCheckThisSession && hasRx) {
       loggedGpsCheckThisSession = true;
-      if (data.rx > 0 && data.fix) {
-        addLog(`✅ GPS ปกติ: รับข้อมูล NEO-6M ได้ (${data.rx} bytes) | Fix แล้ว (${data.sats || 0} ดวง)`);
+      if (data.rx > 0 && isFix) {
+        lastGpsFixState = true;
+        gpsFixedAtMs = now;
+        addLog(`✅ ต่อสาย GPS ถูกต้อง (${data.rx} bytes) | 🛰️ จับดาวเทียมอยู่แล้ว (${sats} ดวง)`);
       } else if (data.rx > 0) {
-        addLog(`✅ ต่อสาย GPS ถูกต้อง! รับข้อมูลจาก NEO-6M ได้ (${data.rx} bytes) — กำลังหาดาวเทียม (${data.sats || 0} ดวง)`);
+        lastGpsFixState = false;
+        gpsSearchStartMs = now;
+        addLog(`✅ ต่อสาย GPS ถูกต้อง! (${data.rx} bytes) — ⏱️ เริ่มจับเวลารอสัญญาณ GPS... (${sats} ดวง)`);
       } else {
+        lastGpsFixState = false;
         addLog(`❌ GPS อ่านค่าไม่ได้ (rx=0 bytes) — เช็กสาย TX/RX หรือไฟเลี้ยง VCC→VSYS`);
+      }
+    } else if (lastGpsFixState !== null) {
+      // 2) Detect GPS Fix acquired (false -> true)
+      if (!lastGpsFixState && isFix) {
+        lastGpsFixState = true;
+        gpsFixedAtMs = now;
+        const elapsedText = gpsSearchStartMs
+          ? ` ใช้เวลา ${((now - gpsSearchStartMs) / 1000).toFixed(1)} วินาที`
+          : '';
+        gpsSearchStartMs = null;
+        addLog(`🛰️ จับสัญญาณ GPS สำเร็จ!${elapsedText} (ดาวเทียม ${sats} ดวง | ${Number(data.lat).toFixed(5)}, ${Number(data.lng).toFixed(5)})`);
+      }
+      // 3) Detect GPS Lost (true -> false, e.g. walking indoors)
+      else if (lastGpsFixState && !isFix) {
+        lastGpsFixState = false;
+        const heldText = gpsFixedAtMs
+          ? ` (จับได้ต่อเนื่อง ${((now - gpsFixedAtMs) / 1000).toFixed(1)} วิ)`
+          : '';
+        gpsFixedAtMs = null;
+        gpsSearchStartMs = now;
+        addLog(`⚠️ สัญญาณ GPS หลุด!${heldText} — ⏱️ เริ่มจับเวลารอจับสัญญาณใหม่... (ดาวเทียม ${sats} ดวง)`);
+        gpsBadge.textContent = `GPS: Lost (${sats} ดวง)`;
+        gpsBadge.className = 'badge badge-warn';
       }
     }
 
+    // Update badge while searching if not fixed
+    if (!isFix && hasRx && data.rx > 0 && lastGpsFixState === false) {
+      gpsBadge.textContent = `GPS: หาสัญญาณ (${sats} ดวง)`;
+      gpsBadge.className = 'badge badge-warn';
+    }
+
     if (data.lat && data.lng && (data.lat !== 0 || data.lng !== 0)) {
-      updateGpsUi(data.lat, data.lng, Boolean(data.fix));
+      updateGpsUi(data.lat, data.lng, isFix);
+      if (isFix) {
+        gpsBadge.textContent = `GPS: Fix (${sats} ดวง)`;
+      }
       syncWeather(false);
     }
   },
@@ -339,6 +404,30 @@ btnConnect.addEventListener('click', async () => {
 btnDisconnect.addEventListener('click', () => ble.disconnect());
 btnSyncTime.addEventListener('click', () => ble.sendTimeSync());
 btnRefreshWeather.addEventListener('click', () => syncWeather(true));
+
+btnFindMe.addEventListener('click', async () => {
+  if (!ble.isConnected) return;
+  try {
+    await ble.sendFindMe();
+  } catch (err) {
+    addLog(`ส่งเสียงค้นหาไม่สำเร็จ: ${err.message}`);
+  }
+});
+
+volButtons.forEach((btn) => {
+  btn.addEventListener('click', async () => {
+    selectedVolume = Number(btn.dataset.vol);
+    localStorage.setItem('smart_keychain_vol', String(selectedVolume));
+    updateVolButtonsUi();
+    if (ble.isConnected) {
+      try {
+        await ble.sendVolume(selectedVolume);
+      } catch (err) {
+        addLog(`ปรับความดังไม่สำเร็จ: ${err.message}`);
+      }
+    }
+  });
+});
 
 btnPhoneGps.addEventListener('click', () => {
   if (!('geolocation' in navigator)) {

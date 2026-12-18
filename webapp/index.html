@@ -40,6 +40,19 @@
         <button id="btnPhoneGps" class="btn btn-sm" title="ดึงพิกัด GPS จากสมาร์ทโฟนที่เชื่อมต่ออยู่">Use Phone GPS</button>
       </div>
 
+      <!-- Find Keychain + Buzzer Volume Control -->
+      <div class="buzzer-controls">
+        <button id="btnFindMe" class="btn btn-warn" disabled>🔔 ส่งเสียงค้นหาพวงกุญแจ (Find)</button>
+        <div class="volume-row">
+          <span class="volume-label">ระดับความดัง Buzzer</span>
+          <div class="vol-btn-group">
+            <button type="button" class="btn btn-sm vol-btn" data-vol="30">เบา</button>
+            <button type="button" class="btn btn-sm vol-btn active" data-vol="60">ปานกลาง</button>
+            <button type="button" class="btn btn-sm vol-btn" data-vol="100">ดัง</button>
+          </div>
+        </div>
+      </div>
+
       <div class="info-grid">
         <div class="info-box">
           <span class="info-label">GPS Location</span>

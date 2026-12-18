@@ -17,6 +17,10 @@ struct BleEvents {
   bool hasNotif = false;
   NotificationData notif;
   int beepCount = 1;
+
+  bool hasFindMe = false;
+  bool hasVolume = false;
+  uint8_t volumePercent = 80;
 };
 
 class BleManager {
